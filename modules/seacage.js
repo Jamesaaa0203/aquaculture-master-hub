@@ -158,10 +158,10 @@ async function mortality(root) {
     let html = '', lastSet = 0;
     us.forEach((u, i) => {
       if (st.site === 'KR') {
-        const set = Math.ceil(u.unit / 16);
+        const set = Math.ceil(u.unit / 100);
         if (set !== lastSet) {
           if (lastSet) html += '</div>';
-          html += `<div class="set-h">Set ${set} <span>Unit ${(set - 1) * 16 + 1}–${set * 16}</span></div><div class="list">`;
+          html += `<div class="set-h">Unit ${(set - 1) * 100 + 1}–${Math.min(set * 100, KR_MAX)}</div><div class="list">`;
           lastSet = set;
         }
       } else if (i === 0) html += '<div class="list">';
