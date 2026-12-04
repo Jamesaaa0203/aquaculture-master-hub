@@ -3,6 +3,7 @@
    Map colours: next = purple, just = light green, stocked = dark green, diatom = blue, empty = grey. */
 
 import { lengthForm, seaweedFor, fmtGrams, daysSince } from './bio.js';
+import { pickKR, krLive, krLabel } from './krpick.js';
 
 const STATE = {
   next: ['Next trial', 'st-next'], just: ['Baru stok', 'st-just'], stocked: ['Ada stok', 'st-stocked'],
@@ -389,22 +390,34 @@ function transferForm(root) {
 /* ---------- to sea cage ---------- */
 function seaCageForm(root) {
   C.setTop('Hantar ke Sea Cage', true);
-  const st = { size: SIZES[0], dest: '', rows: [{}] };
+  const st = { size: SIZES[0], dest: '', site: 'KR', rows: [{}] };
   const SEC = { 'Kolam Korea': 'KR', 'Baby': 'MY', 'Baby Kolam Korea': 'KRB' };
-  const units = (C.S.cfg.seaUnits || []).map(u => {
+  const DSITES = [['KR', 'Kolam Korea'], ['MY', 'Baby (MY)'], ['KRB', 'Baby KK']];
+  const units = (C.S.cfg.seaUnits || []).filter(u => SEC[String(u.section).trim()] !== 'KR').map(u => {
     const site = SEC[String(u.section).trim()], p = +u.petak || 1;
-    return { v: site === 'MY' ? `MY ${u.unit}/${p}` : `${site} ${u.unit}`, t: site === 'MY' ? `Baby (MY) · Unit ${u.unit} · Petak ${p}` : `${site === 'KR' ? 'Kolam Korea' : 'Baby KK'} · Unit ${u.unit}` };
+    return { site, v: site === 'MY' ? `MY ${u.unit}/${p}` : `${site} ${u.unit}`, t: site === 'MY' ? `Baby (MY) · Unit ${u.unit} · Petak ${p}` : `${site === 'KR' ? 'Kolam Korea' : 'Baby KK'} · Unit ${u.unit}` };
   });
   const total = () => st.rows.reduce((s, r) => s + (intOk(r.qty) ? +r.qty : 0), 0);
   function paint() {
     root.innerHTML = `<div class="card">${dateField()}
         <div class="field"><span>Saiz</span><div class="seg" id="sz">${SIZES.map(s => `<button data-v="${s}" class="${st.size === s ? 'on' : ''}">${s} cm</button>`).join('')}</div></div>
-        <label class="field"><span>Ke sangkar</span><select class="select" id="dest"><option value="">Pilih sangkar…</option>${units.map(u => `<option value="${u.v}" ${u.v === st.dest ? 'selected' : ''}>${u.t}</option>`).join('')}</select></label>
+        <div class="field"><span>Ke sangkar</span>
+          <div class="seg small" id="dSite" style="margin-bottom:8px">${DSITES.map(([id, n]) => `<button data-v="${id}" class="${st.site === id ? 'on' : ''}">${n}</button>`).join('')}</div>
+          ${st.site === 'KR'
+            ? `<button class="select kp-btn" id="dPick">${st.dest ? krLabel(+st.dest.split(' ')[1]) : 'Pilih unit…'}</button>`
+            : `<select class="select" id="dest"><option value="">Pilih sangkar…</option>${units.filter(u => u.site === st.site).map(u => `<option value="${u.v}" ${u.v === st.dest ? 'selected' : ''}>${u.t}</option>`).join('')}</select>`}</div>
         <div class="field"><span>Dari tangki</span><div id="rows">${rowsUi(st.rows, spatTanks(), 'Kuantiti')}</div><button class="link-btn" id="addRow">+ Tangki lain</button></div>
         <div class="spec-row" style="border:0"><span>Jumlah</span><b id="tot">${n0(total())}</b></div>
       </div><div class="sticky-bar"><button class="btn" id="go">Hantar</button></div>`;
     root.querySelector('#sz').onclick = e => { const b = e.target.closest('button'); if (b) { st.size = b.dataset.v; paint(); } };
-    root.querySelector('#dest').onchange = e => { st.dest = e.target.value; };
+    root.querySelector('#dSite').onclick = e => { const b = e.target.closest('button'); if (!b || b.dataset.v === st.site) return; st.site = b.dataset.v; st.dest = ''; paint(); };
+    const dsel = root.querySelector('#dest');
+    if (dsel) dsel.onchange = e => { st.dest = e.target.value; };
+    const dpk = root.querySelector('#dPick');
+    if (dpk) dpk.onclick = async () => {
+      const u = await pickKR(C, { live: krLive(), current: st.dest ? +st.dest.split(' ')[1] : 0 });
+      if (u) { st.dest = 'KR ' + u; paint(); }
+    };
     wireRows(root, st.rows, paint, () => { root.querySelector('#tot').textContent = n0(total()); });
     root.querySelector('#go').onclick = async ev => {
       const ok = st.rows.filter(r => r.tank && r.qty);
