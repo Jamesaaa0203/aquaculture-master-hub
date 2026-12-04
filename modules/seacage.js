@@ -112,11 +112,12 @@ async function home(root) {
 async function mortality(root) {
   C.setTop('Rekod Kematian', true);
   const st = { date: C.today(), site: 'KR', prefill: {}, vals: {}, extra: [] };
-  // Korean cage: registered units + anything with live abalone + anything already sent today or added by hand
+  // Korean cage: units with live abalone + anything already sent that day or added with "+ Unit lain"
   const listFor = site => {
     if (site !== 'KR') return units(site);
-    const set = new Set(units('KR').map(u => u.unit));
-    Object.keys(krLive(dash)).forEach(u => set.add(+u));
+    const live = krLive(dash), hasDash = !!(dash || localStorage.getItem('bq_dash_sc'));
+    // only units with abalone; if the dashboard has never loaded on this phone, fall back to the registered list
+    const set = new Set(hasDash ? Object.keys(live).map(Number) : units('KR').map(u => u.unit));
     Object.keys(st.prefill).forEach(k => set.add(+k.split('|')[0]));
     Object.keys(st.vals).forEach(k => set.add(+k.split('|')[0]));
     st.extra.forEach(u => set.add(u));
