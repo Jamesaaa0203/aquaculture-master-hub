@@ -2,6 +2,7 @@
    Sends through the outbox: sc_mortality, sc_stock. */
 
 import { lengthForm } from './bio.js';
+import { pickKR, krLive, krGlobal, krLabel, KR_MAX } from './krpick.js';
 
 const SITES = [
   { id: 'KR',  name: 'Kolam Korea', section: 'Kolam Korea' },
@@ -22,7 +23,8 @@ export async function render(root, ctx, sub) {
   if (sub === 'mati') return mortality(root);
   if (sub === 'stok') return stockIn(root);
   if (sub === 'panjang') return lengthForm(root, { C, action: 'sc_length', title: 'Ukur Panjang',
-    sites: SITES.map(s => ({ id: s.id, name: s.name, units: units(s.id).map(u => ({ unit: u.unit, petak: u.petak, label: label(s.id, u) })) })) });
+    sites: SITES.map(s => ({ id: s.id, name: s.name, units: units(s.id).map(u => ({ unit: u.unit, petak: u.petak, label: label(s.id, u) })),
+      pick: s.id === 'KR' ? cur => pickKR(C, { live: krLive(dash), current: cur }) : null })) });
   return home(root);
 }
 
@@ -43,7 +45,9 @@ async function loadDash() {
 }
 function lastFor(site, u) {
   if (!dash) return null;
-  const d = dash.units.find(x => x.site === site && x.unit === u.unit && x.petak === u.petak);
+  const d = site === 'KR'
+    ? dash.units.find(x => x.site === 'KR' && krGlobal(x) === u.unit)
+    : dash.units.find(x => x.site === site && x.unit === u.unit && x.petak === u.petak);
   return d && d.lastDead;
 }
 function fmtD(ymd) {
@@ -107,7 +111,18 @@ async function home(root) {
 /* ---------- Rekod Kematian ---------- */
 async function mortality(root) {
   C.setTop('Rekod Kematian', true);
-  const st = { date: C.today(), site: 'KR', prefill: {}, vals: {} };
+  const st = { date: C.today(), site: 'KR', prefill: {}, vals: {}, extra: [] };
+  // Korean cage: units with live abalone + anything already sent that day or added with "+ Unit lain"
+  const listFor = site => {
+    if (site !== 'KR') return units(site);
+    const live = krLive(dash), hasDash = !!(dash || localStorage.getItem('bq_dash_sc'));
+    // only units with abalone; if the dashboard has never loaded on this phone, fall back to the registered list
+    const set = new Set(hasDash ? Object.keys(live).map(Number) : units('KR').map(u => u.unit));
+    Object.keys(st.prefill).forEach(k => set.add(+k.split('|')[0]));
+    Object.keys(st.vals).forEach(k => set.add(+k.split('|')[0]));
+    st.extra.forEach(u => set.add(u));
+    return [...set].filter(u => u >= 1 && u <= KR_MAX).sort((a, b) => a - b).map(u => ({ unit: u, petak: 1 }));
+  };
   const draftKey = () => `bq_draft_sc_${st.date}_${st.site}`;
 
   root.innerHTML = `
@@ -118,6 +133,7 @@ async function mortality(root) {
     </div>
     <p class="muted small" style="margin:4px 4px 10px">Kosong = tiada kematian. Leave blank if no death.</p>
     <div id="mList"><div class="loading">Loading…</div></div>
+    <button class="btn secondary" id="mOther" style="margin-top:12px">+ Unit lain (other unit)</button>
     <div class="sticky-bar"><button class="btn" id="mReview" disabled>Review &amp; send</button></div>`;
 
   loadDash().then(() => paint());
@@ -137,15 +153,16 @@ async function mortality(root) {
 
   function paint() {
     const list = root.querySelector('#mList');
-    const us = units(st.site);
+    root.querySelector('#mOther').hidden = st.site !== 'KR';
+    const us = listFor(st.site);
     if (!us.length) { list.innerHTML = '<p class="muted center">No active units in this section.</p>'; return; }
     let html = '', lastSet = 0;
     us.forEach((u, i) => {
       if (st.site === 'KR') {
-        const set = Math.ceil(u.unit / 16);
+        const set = Math.ceil(u.unit / 100);
         if (set !== lastSet) {
           if (lastSet) html += '</div>';
-          html += `<div class="set-h">Set ${set} <span>Unit ${(set - 1) * 16 + 1}–${set * 16}</span></div><div class="list">`;
+          html += `<div class="set-h">Unit ${(set - 1) * 100 + 1}–${Math.min(set * 100, KR_MAX)}</div><div class="list">`;
           lastSet = set;
         }
       } else if (i === 0) html += '<div class="list">';
@@ -165,7 +182,7 @@ async function mortality(root) {
 
   function changes() {
     const out = [];
-    units(st.site).forEach(u => {
+    listFor(st.site).forEach(u => {
       const k = key(u), v = (st.vals[k] || '').trim(), was = st.prefill[k];
       if (v === '' && was !== undefined) out.push({ u, qty: 0, was });          // cleared → remove
       else if (v !== '' && String(was) !== v) out.push({ u, qty: v, was });     // new or changed
@@ -206,6 +223,14 @@ async function mortality(root) {
     load();
   };
   root.querySelector('#mReview').onclick = () => review();
+  root.querySelector('#mOther').onclick = async () => {
+    const u = await pickKR(C, { live: krLive(dash) });
+    if (!u) return;
+    if (!st.extra.includes(u)) st.extra.push(u);
+    paint();
+    const inp = root.querySelector(`input[data-k="${u}|1"]`);
+    if (inp) { inp.scrollIntoView({ block: 'center' }); inp.focus(); }
+  };
 
   function review() {
     const ch = changes();
@@ -283,7 +308,9 @@ function stockIn(root) {
           <div class="card dest" data-i="${i}">
             <div class="seg small" data-f="site">${SITES.map(s => `<button data-v="${s.id}" class="${r.site === s.id ? 'on' : ''}">${s.name}</button>`).join('')}</div>
             <div class="dest-row">
-              <select class="select" data-f="unit">${unitOptions(r.site, r.unit)}</select>
+              ${r.site === 'KR'
+                ? `<button class="select kp-btn" data-f="pick">${r.unit ? 'Unit ' + r.unit.split('|')[0] : 'Pilih unit…'}</button>`
+                : `<select class="select" data-f="unit">${unitOptions(r.site, r.unit)}</select>`}
               <input class="input qty" type="text" inputmode="numeric" data-f="qty" value="${C.esc(r.qty)}" placeholder="Qty">
               ${st.rows.length > 1 ? `<button class="icon-btn rm" data-f="rm" aria-label="Remove">✕</button>` : ''}
             </div>
@@ -305,6 +332,11 @@ function stockIn(root) {
     root.querySelector('#sRows').onclick = e => {
       const b = e.target.closest('button'); if (!b) return;
       const i = +b.closest('.dest').dataset.i, f = b.closest('[data-f]').dataset.f;
+      if (f === 'pick') {
+        pickKR(C, { live: krLive(dash), current: st.rows[i].unit ? +st.rows[i].unit.split('|')[0] : 0 })
+          .then(u => { if (u) { st.rows[i].unit = u + '|1'; paint(); } });
+        return;
+      }
       if (f === 'rm') st.rows.splice(i, 1);
       else if (f === 'site') { st.rows[i].site = b.dataset.v; st.rows[i].unit = ''; }
       paint();
@@ -336,7 +368,7 @@ function stockIn(root) {
         <div class="spec-row"><span>From</span><b>${C.esc(src)}</b></div>
         ${st.rows.map(r => {
           const [u, p] = r.unit.split('|');
-          return `<div class="spec-row"><span>To ${SITES.find(s => s.id === r.site).name} · ${label(r.site, { unit: u, petak: p })}</span><b>+${(+r.qty).toLocaleString()}</b></div>`;
+          return `<div class="spec-row"><span>To ${SITES.find(s => s.id === r.site).name} · ${r.site === 'KR' ? krLabel(+u) : label(r.site, { unit: u, petak: p })}</span><b>+${(+r.qty).toLocaleString()}</b></div>`;
         }).join('')}
         ${st.from ? `<div class="spec-row"><span>Deduct from MY cage</span><b style="color:var(--bad)">−${total().toLocaleString()}</b></div>` : ''}
       </div>

@@ -448,3 +448,20 @@ details.card.fold[open] > summary { margin-bottom: 6px; }
 .sct.kr { height: auto; aspect-ratio: 1; }
 .sct.kr b { font-size: 15px; }
 .mycages { margin-top: 6px; text-align: right; font-size: 10px; font-weight: 800; color: #2563EB; }
+
+/* Korean cage picker (range → unit) */
+.kp-ranges { display: grid; gap: 8px; }
+.kp-range { min-height: 56px; border-radius: 12px; border: 1.5px solid var(--border); background: var(--surface-2); display: flex; align-items: center; justify-content: space-between; padding: 0 16px; }
+.kp-range b { font-size: 17px; color: var(--ink); }
+.kp-range small { font-size: 13px; font-weight: 650; opacity: .75; }
+.kp-range.live { border-color: rgba(14,165,233,.45); background: rgba(14,165,233,.12); color: #0369A1; }
+.kp-cages { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.kp-cage { border-radius: 12px; border: 1.5px solid var(--border); background: var(--surface-2); color: var(--ink-2);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: 'Space Grotesk', sans-serif; padding: 6px 2px; }
+.kp-cage { min-height: 52px; }
+.kp-cage b { font-size: 17px; font-weight: 800; line-height: 1; color: var(--ink); }
+.kp-cage small { font-size: 10px; font-weight: 700; opacity: .7; margin-top: 3px; }
+.kp-cage.live { border-color: rgba(14,165,233,.45); background: rgba(14,165,233,.12); color: #0369A1; }
+.kp-cage.on { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand) inset; }
+[data-theme="dark"] .kp-cage.live, [data-theme="dark"] .kp-range.live { color: #7DD3FC; }
+.kp-btn { text-align: left; cursor: pointer; }

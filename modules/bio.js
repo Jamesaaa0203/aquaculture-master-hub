@@ -39,11 +39,12 @@ export function lengthForm(root, opts) {
     root.innerHTML = `<div class="card">
         <label class="field" style="margin-top:0"><span>Tarikh</span><input class="input" type="date" id="fDate" value="${st.date || C.today()}" max="${C.today()}"></label>
         ${opts.sites.length > 1 ? `<div class="seg" id="lSite" style="margin:6px 0 4px">${opts.sites.map(s => `<button data-s="${s.id}" class="${s.id === st.site ? 'on' : ''}">${C.esc(s.name)}</button>`).join('')}</div>` : ''}
-        <label class="field"><span>${opts.sites.length > 1 ? 'Unit' : 'Tangki'}</span>
+        ${site.pick ? `<div class="field"><span>Unit</span>
+          <button class="select kp-btn" id="lPick">${st.unit ? 'Unit ' + st.unit.split('|')[0] : 'Pilih unit…'}</button></div>` : `<label class="field"><span>${opts.sites.length > 1 ? 'Unit' : 'Tangki'}</span>
           <select class="select" id="lUnit"><option value="">Pilih…</option>${site.units.map(u => {
             const v = u.unit + '|' + (u.petak || '');
             return `<option value="${v}" ${v === st.unit ? 'selected' : ''}>${C.esc(u.label)}</option>`;
-          }).join('')}</select></label>
+          }).join('')}</select></label>`}
         <label class="field"><span>Panjang setiap abalone (cm)</span>
           <textarea class="input" id="lTxt" rows="3" inputmode="decimal" placeholder="cth: 2.1 2.4 2.3 2.6">${C.esc(st.txt)}</textarea></label>
         <p class="small ${bad.length ? '' : 'muted'}" style="margin:6px 2px 0;${bad.length ? 'color:var(--bad)' : ''}">${
@@ -53,7 +54,10 @@ export function lengthForm(root, opts) {
       <div class="sticky-bar"><button class="btn" id="go" ${ok && st.unit ? '' : 'disabled'}>Hantar</button></div>`;
     const seg = root.querySelector('#lSite');
     if (seg) seg.onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; keep(); st.site = b.dataset.s; st.unit = ''; paint(); };
-    root.querySelector('#lUnit').onchange = e => { keep(); st.unit = e.target.value; paint(); };
+    const sel = root.querySelector('#lUnit');
+    if (sel) sel.onchange = e => { keep(); st.unit = e.target.value; paint(); };
+    const pk = root.querySelector('#lPick');
+    if (pk) pk.onclick = async () => { keep(); const u = await site.pick(st.unit ? +st.unit.split('|')[0] : 0); if (u) { st.unit = u + '|1'; paint(); } };
     const ta = root.querySelector('#lTxt');
     ta.oninput = () => {
       keep(); const pos = ta.selectionStart; paint();
@@ -74,7 +78,7 @@ export function lengthForm(root, opts) {
     const item = { site: st.site, unit, lengths: L };
     if (petak) item.petak = +petak;
     const site = opts.sites.find(s => s.id === st.site), u = site.units.find(x => x.unit + '|' + (x.petak || '') === st.unit);
-    const r = await C.api.send(opts.action, { date: st.date || C.today(), items: [item] }, 'Panjang · ' + (u ? u.label : unit));
+    const r = await C.api.send(opts.action, { date: st.date || C.today(), items: [item] }, 'Panjang · ' + (u ? u.label : 'Unit ' + unit));
     if (r.sent) C.toast('Panjang dihantar ✓', 'good');
     else if (r.queued) C.toast('Disimpan dalam telefon. Akan dihantar bila ada signal.');
     else { C.toast('Tidak diterima: ' + r.error, 'bad'); ev.target.disabled = false; ev.target.textContent = 'Hantar'; return; }
