@@ -9,9 +9,9 @@ const CACHE_VERSION = 'bonaqua-v29';
 const SHELL = [
   './',
   './index.html',
-  './app.css?v=2.3.7',
-  './app.js?v=2.3.7',
-  './queue.js?v=2.3.7',
+  './app.css?v=2.3.8',
+  './app.js?v=2.3.8',
+  './queue.js?v=2.3.8',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
