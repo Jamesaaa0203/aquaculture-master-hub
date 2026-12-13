@@ -2,7 +2,7 @@
    - setup (6-digit code), worker name, All Modules list
    - talks to the router (reads via JSONP, sends via the outbox)
    - loads each module file only when it is opened */
-const APP_VERSION = '2.3.7';
+const APP_VERSION = '2.3.8';
 const ROUTER_DEFAULT = 'https://script.google.com/macros/s/AKfycbwoUa5pXp58jSSN4xaBtHsiRe6FgG7BX3VXT_zKGoy7C7myxSvAmbDcqqukbUqfyQ7c/exec';
 
 const K = { cfg: 'bq_cfg', code: 'bq_code', worker: 'bq_worker' };
@@ -28,7 +28,8 @@ const I = {
   people: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><circle cx="17" cy="9.5" r="2.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0zM15.5 20h6a4.5 4.5 0 0 0-6.6-4"/></svg>',
   badge: '<svg viewBox="0 0 24 24"><path d="M12 2.5l2.4 1.8 3-.2.9 2.9 2.4 1.8-1 2.8 1 2.8-2.4 1.8-.9 2.9-3-.2L12 21.5l-2.4-1.8-3 .2-.9-2.9-2.4-1.8 1-2.8-1-2.8 2.4-1.8.9-2.9 3 .2z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>',
   sun: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
-  monitor: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>'
+  monitor: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>',
+  camera: '<svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg>'
 };
 
 /* ---------- module list (Kevin: simple, straight to the point) ---------- */
@@ -42,7 +43,8 @@ const OTHER_APPS = [
   { key: 'wq_app_page',         name: 'Water Quality',       eb: 'Kualiti Air',    sub: 'Bacaan DO, suhu, saliniti & pH', icon: I.drop,   c: '#06B6D4' },
   { key: 'spawning_app_page',   name: 'Spawning & Purchase', eb: 'Pemijahan',      sub: 'Trial pemijahan & pembelian induk', icon: I.egg,  c: '#EC4899' },
   { key: 'processing_app_page', name: 'Processing Log',      eb: 'Pemprosesan',    sub: 'Batch pemprosesan & hasil',      icon: I.box,    c: '#F59E0B' },
-  { key: 'hr_app_page',         name: 'Hatchery HR Suite',   eb: 'Sumber Manusia', sub: 'OT, cuti & baki cuti',           icon: I.people, c: '#6366F1' }
+  { key: 'hr_app_page',         name: 'Hatchery HR Suite',   eb: 'Sumber Manusia', sub: 'OT, cuti & baki cuti',           icon: I.people, c: '#6366F1' },
+  { key: 'photo_upload_page',   name: 'Upload Photo',        eb: 'Muat Naik Gambar', sub: 'Gambar kerja harian ke Google Drive', icon: I.camera, c: '#0D9488' }
 ];
 /* which permission each router action needs (for the name check before sending) */
 const ACTION_PERM = { sc_: 'seacage', maint: 'maintenance', ng: 'nightguard', lf_: 'landfarm' };
