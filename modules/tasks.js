@@ -149,7 +149,17 @@ function draw(d) {
 
   const doneCount = d.tasks.filter(t => t.status === 'Done').length;
 
-  root.innerHTML = `<style>${CSS}</style>
+  const canTemp = d.me && (/^den/i.test(d.me.name) || d.me.role === 'Manager');
+  const tempCard = canTemp ? `<div class="tk-card">
+      <div class="tk-t">Suhu udara 12 tengah hari (°C)</div>
+      ${d.siteTemp !== '' && d.siteTemp != null ? `<div class="tk-s ok">✓ Disimpan: ${e(d.siteTemp)} °C</div>` : ''}
+      <div class="tk-row">
+        <input class="input tk-num" type="number" inputmode="decimal" step="0.1" id="tkTemp" placeholder="cth 30.5">
+        <button class="tk-save" data-act="temp">Simpan</button>
+      </div>
+    </div>` : '';
+
+  root.innerHTML = `<style>${CSS}</style>${tempCard}
     <div class="sec-h"><span>Tugasan hari ini · ${e(d.day)}</span><span>${doneCount}/${d.tasks.length} siap</span></div>
     ${tasks || '<p class="tk-empty">Tiada tugasan untuk hari ini.</p>'}
     ${d.routine.length ? `<div class="sec-h"><span>Rutin</span><span></span></div>${routine}` : ''}
@@ -175,6 +185,10 @@ function draw(d) {
       const note = st === 'Problem' ? ($('#tkPN' + i).value || '').trim() : '';
       if (st === 'Problem' && !note) { C.toast('Tulis masalahnya'); return; }
       p = { action: 'routine', item: r.item, status: st, note, date: d.day };
+    } else if (act === 'temp') {
+      const v = $('#tkTemp').value;
+      if (v === '') { C.toast('Masukkan suhu'); return; }
+      p = { action: 'temp', temp: v, date: d.day };
     } else if (act === 'buy') {
       p = { action: 'bought', row: d.requests[i].row };
     } else if (act === 'req') {
