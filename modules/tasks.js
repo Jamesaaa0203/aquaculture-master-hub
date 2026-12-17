@@ -7,7 +7,7 @@
 let C, root;
 const $ = s => root.querySelector(s);
 
-const ST = { 'Not started': 'Belum mula', 'In progress': 'Sedang buat', 'Done': 'Siap', 'Waiting': 'Menunggu' };
+const ST = { 'Not started': 'Belum mula', 'In progress': 'Sedang buat', 'Done': 'Siap', 'Waiting': 'Menunggu', 'On track': 'Ikut jadual', 'Behind': 'Lewat' };
 const ST_KEY = { 'Not started': 'todo', 'In progress': 'doing', 'Done': 'done', 'Waiting': 'waiting' };
 
 const CSS = `
@@ -93,24 +93,28 @@ function draw(d) {
     const doneVal = t.done === '' || t.done == null ? '' : Number(t.done);
     const pct = hasTarget
       ? Math.min(100, Math.round((Number(t.done) || 0) / Number(t.target) * 100))
-      : (t.status === 'Done' ? 100 : t.status === 'In progress' ? 50 : 0);
+      : Math.min(100, Number(t.actual) || 0);
     const body = hasTarget
       ? `<div class="tk-row">
-           <span>${t.flexible ? 'Jumlah setakat ini' : 'Siap hari ini'}</span>
+           <span>${t.flexible || t.multi ? 'Jumlah setakat ini' : 'Siap hari ini'}</span>
            <input class="input tk-num" type="number" inputmode="decimal" min="0" id="tkN${i}" value="${doneVal}" placeholder="0">
            <span class="tk-unit">/ ${e(t.target)} ${e(t.unit)}</span>
          </div>
          <div class="tk-btns"><button class="tk-save" data-act="num" data-i="${i}">Simpan</button></div>`
-      : `<div class="tk-btns">${[['todo', 'Belum mula'], ['doing', 'Sedang buat'], ['done', 'Siap']]
-            .concat(t.flexible ? [['waiting', 'Menunggu']] : [])
-            .map(([k, l]) => `<button data-act="st" data-i="${i}" data-st="${k}" class="${ST_KEY[t.status] === k ? 'on' : ''}">${l}</button>`)
-            .join('')}</div>`;
+      : `<div class="tk-btns">${[0, 25, 50, 75, 100]
+            .map(v => `<button data-act="pc" data-i="${i}" data-v="${v}" class="${pct === v ? 'on' : ''}">${v}%</button>`)
+            .join('')}${t.flexible ? `<button data-act="st" data-i="${i}" data-st="waiting" class="${t.status === 'Waiting' ? 'on' : ''}">Menunggu</button>` : ''}</div>
+         <div class="tk-row">
+           <span>Atau taip</span>
+           <input class="input tk-num" type="number" inputmode="numeric" min="0" max="100" id="tkQ${i}" placeholder="%">
+           <button class="tk-save" data-act="pct" data-i="${i}">Simpan</button>
+         </div>`;
     return `<div class="tk-card ${t.status === 'Done' ? 'done' : ''}">
       <div class="tk-t">${e(t.task)}${t.flexible ? ' <span class="tk-tag">Fleksibel</span>' : ''}</div>
       <div class="tk-m">${e(t.who)} · ${e(t.cat)}${t.sub ? ' / ' + e(t.sub) : ''}</div>
       ${t.note ? `<div class="tk-n">${e(t.note)}</div>` : ''}
       <div class="tk-bar"><i style="width:${pct}%"></i></div>
-      <div class="tk-s">${ST[t.status] || e(t.status)}${hasTarget ? ` · ${doneVal === '' ? 0 : doneVal} / ${e(t.target)} ${e(t.unit)}` : ''}</div>
+      <div class="tk-s ${t.status === 'Behind' ? 'bad' : (t.status === 'On track' || t.status === 'Done') ? 'ok' : ''}">${ST[t.status] || e(t.status)} · ${pct}% / rancangan ${Number(t.planned) || 0}%${hasTarget ? ` · ${doneVal === '' ? 0 : doneVal} / ${e(t.target)} ${e(t.unit)}` : ''}${t.multi && t.end ? ` · hingga ${e(t.end)}` : ''}</div>
       ${body}
     </div>`;
   }).join('');
@@ -177,6 +181,11 @@ function draw(d) {
       const t = d.tasks[i], v = $('#tkN' + i).value;
       if (v === '') { C.toast('Masukkan jumlah'); return; }
       p = { action: 'done', row: t.row, task: t.task, done: v };
+    } else if (act === 'pc' || act === 'pct') {
+      const t = d.tasks[i];
+      const v = act === 'pc' ? b.dataset.v : $('#tkQ' + i).value;
+      if (v === '' || Number(v) < 0 || Number(v) > 100) { C.toast('Masukkan 0 hingga 100'); return; }
+      p = { action: 'done', row: t.row, task: t.task, pct: v };
     } else if (act === 'st') {
       const t = d.tasks[i];
       p = { action: 'done', row: t.row, task: t.task, status: b.dataset.st };
