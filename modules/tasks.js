@@ -192,7 +192,9 @@ async function load(quiet) {
 }
 function draw(d) {
   const e = C.esc;
-  if (!tab) tab = defaultTab(d.me);
+  const tabs = TABS.filter(([k]) => k !== 'office' || d.canOffice !== false);
+  if (!tab || !tabs.some(([k]) => k === tab)) tab = defaultTab(d.me);
+  if (!tabs.some(([k]) => k === tab)) tab = tabs[0][0];
   const inTab = d.tasks.filter(t => tabOf(t.cat) === tab);
 
   const tasks = d.tasks.map((t, i) => {
@@ -273,7 +275,7 @@ function draw(d) {
     </div>` : '';
 
   root.innerHTML = `<style>${CSS}</style>${tempCard}
-    <div class="tk-tabs">${TABS.map(([k, label]) => `<button data-act="tab" data-v="${k}" class="${tab === k ? 'on' : ''}">${label} (${d.tasks.filter(t => tabOf(t.cat) === k).length})</button>`).join('')}</div>
+    <div class="tk-tabs">${tabs.map(([k, label]) => `<button data-act="tab" data-v="${k}" class="${tab === k ? 'on' : ''}">${label} (${d.tasks.filter(t => tabOf(t.cat) === k).length})</button>`).join('')}</div>
     <div class="sec-h"><span>Tugasan hari ini · ${e(d.day)}</span><span>${doneCount}/${inTab.length} siap</span></div>
     <div class="tk-top"><span id="tkSync" class="tk-sync"></span><button class="tk-ref" data-act="refresh">↻ Muat semula</button></div>
     ${inTab.length ? tasks : '<p class="tk-empty">Tiada tugasan untuk pasukan ini hari ini.</p>'}
