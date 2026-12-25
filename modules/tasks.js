@@ -4,12 +4,22 @@
    - purchase requests (leaders ask, buyer marks bought)
    Data comes from the Daily Work Log script:
    App Config links: daily_log_api (script /exec link) and worker_key */
-let C, root, flushing = false, lastFail = false;
+let C, root, flushing = false, lastFail = false, tab = null;
 const QKEY = 'tk_queue_v1';
 const $ = s => root.querySelector(s);
 
 const ST = { 'Not started': 'Belum mula', 'In progress': 'Sedang buat', 'Done': 'Siap', 'Waiting': 'Menunggu', 'On track': 'Ikut jadual', 'Behind': 'Lewat' };
 const ST_KEY = { 'Not started': 'todo', 'In progress': 'doing', 'Done': 'done', 'Waiting': 'waiting' };
+
+const TABS = [['land', 'Land Farm'], ['sea', 'Sea Farm'], ['office', 'Office']];
+function tabOf(cat) {
+  const c = String(cat || '').trim();
+  return c === 'Land Farm' ? 'land' : c === 'Sea Farm' ? 'sea' : 'office';
+}
+function defaultTab(me) {
+  const t = (me && me.teams) || [];
+  return t.indexOf('Land Farm') >= 0 ? 'land' : t.indexOf('Sea Farm') >= 0 ? 'sea' : 'office';
+}
 
 const CSS = `
 .tk-card{border:1px solid rgba(128,128,128,.25);border-radius:14px;padding:12px;margin:0 0 10px}
@@ -36,12 +46,16 @@ const CSS = `
 .tk-sync.ok{color:#10B981;opacity:1}
 .tk-sync.bad{color:#EF4444;opacity:1}
 .tk-ref{padding:6px 10px;border-radius:10px;border:1px solid rgba(128,128,128,.35);background:transparent;color:inherit;font:inherit;font-size:13px}
+.tk-tabs{display:flex;gap:6px;margin:0 0 10px}
+.tk-tabs button{flex:1;padding:9px 4px;border-radius:10px;border:1px solid rgba(128,128,128,.35);background:transparent;color:inherit;font:inherit;font-size:13px}
+.tk-tabs button.on{background:var(--mc);border-color:var(--mc);color:#fff}
+.tk-view{font-size:12px;opacity:.6;margin-top:6px}
 `;
 
 export async function render(r, ctx) {
   C = ctx; root = r;
   const sel = document.getElementById('nameSel');
-  if (sel) sel.addEventListener('change', () => load());
+  if (sel) sel.addEventListener('change', () => { tab = null; load(); });
   if (!window.__tkOnline) { window.__tkOnline = 1; window.addEventListener('online', () => flush()); }
   await load();
   flush();
@@ -178,14 +192,18 @@ async function load(quiet) {
 }
 function draw(d) {
   const e = C.esc;
+  if (!tab) tab = defaultTab(d.me);
+  const inTab = d.tasks.filter(t => tabOf(t.cat) === tab);
 
   const tasks = d.tasks.map((t, i) => {
+    if (tabOf(t.cat) !== tab) return '';
+    const canEdit = t.mine !== false;
     const hasTarget = Number(t.target) > 0;
     const doneVal = t.done === '' || t.done == null ? '' : Number(t.done);
     const pct = hasTarget
       ? Math.min(100, Math.round((Number(t.done) || 0) / Number(t.target) * 100))
       : Math.min(100, Number(t.actual) || 0);
-    const body = hasTarget
+    const body = !canEdit ? '<div class="tk-view">Lihat sahaja · pasukan lain</div>' : hasTarget
       ? `<div class="tk-row">
            <span>${t.flexible || t.multi ? 'Jumlah setakat ini' : 'Siap hari ini'}</span>
            <input class="input tk-num" type="number" inputmode="decimal" min="0" id="tkN${i}" value="${doneVal}" placeholder="0">
@@ -202,7 +220,7 @@ function draw(d) {
          </div>`;
     return `<div class="tk-card ${t.status === 'Done' ? 'done' : ''}">
       <div class="tk-t">${e(t.task)}${t.flexible ? ' <span class="tk-tag">Fleksibel</span>' : ''}</div>
-      <div class="tk-m">${e(t.who)} · ${e(t.cat)}${t.sub ? ' / ' + e(t.sub) : ''}</div>
+      <div class="tk-m"><b>${e(t.who)}</b> · ${e(t.cat)}${t.sub ? ' / ' + e(t.sub) : ''}</div>
       ${t.note ? `<div class="tk-n">${e(t.note)}</div>` : ''}
       <div class="tk-bar"><i style="width:${pct}%"></i></div>
       <div class="tk-s ${t.status === 'Behind' ? 'bad' : (t.status === 'On track' || t.status === 'Done') ? 'ok' : ''}">${ST[t.status] || e(t.status)} · ${pct}% / rancangan ${Number(t.planned) || 0}%${hasTarget ? ` · ${doneVal === '' ? 0 : doneVal} / ${e(t.target)} ${e(t.unit)}` : ''}${t.multi && t.end ? ` · hingga ${e(t.end)}` : ''}</div>
@@ -242,7 +260,7 @@ function draw(d) {
       <div class="tk-btns"><button class="tk-save" data-act="req">Hantar permintaan</button></div>
     </div>` : '';
 
-  const doneCount = d.tasks.filter(t => t.status === 'Done').length;
+  const doneCount = inTab.filter(t => t.status === 'Done').length;
 
   const canTemp = d.me && (/^den/i.test(d.me.name) || d.me.role === 'Manager');
   const tempCard = canTemp ? `<div class="tk-card">
@@ -255,9 +273,10 @@ function draw(d) {
     </div>` : '';
 
   root.innerHTML = `<style>${CSS}</style>${tempCard}
-    <div class="sec-h"><span>Tugasan hari ini · ${e(d.day)}</span><span>${doneCount}/${d.tasks.length} siap</span></div>
+    <div class="tk-tabs">${TABS.map(([k, label]) => `<button data-act="tab" data-v="${k}" class="${tab === k ? 'on' : ''}">${label} (${d.tasks.filter(t => tabOf(t.cat) === k).length})</button>`).join('')}</div>
+    <div class="sec-h"><span>Tugasan hari ini · ${e(d.day)}</span><span>${doneCount}/${inTab.length} siap</span></div>
     <div class="tk-top"><span id="tkSync" class="tk-sync"></span><button class="tk-ref" data-act="refresh">↻ Muat semula</button></div>
-    ${tasks || '<p class="tk-empty">Tiada tugasan untuk hari ini.</p>'}
+    ${inTab.length ? tasks : '<p class="tk-empty">Tiada tugasan untuk pasukan ini hari ini.</p>'}
     ${d.routine.length ? `<div class="sec-h"><span>Rutin</span><span></span></div>${routine}` : ''}
     ${(d.canRequest || d.canBuy) ? `<div class="sec-h"><span>${d.canBuy ? 'Senarai belian' : 'Permintaan barang'}</span><span>${d.requests.length} belum beli</span></div>
       ${reqs || '<p class="tk-empty">Tiada permintaan.</p>'}${reqForm}` : ''}`;
@@ -270,6 +289,7 @@ function draw(d) {
     const i = Number(b.dataset.i), act = b.dataset.act;
     if (act === 'rtp') { $('#tkP' + i).hidden = false; $('#tkPN' + i).focus(); return; }
     if (act === 'refresh') { load(); return; }
+    if (act === 'tab') { tab = b.dataset.v; draw(d); return; }
 
     let p;
     if (act === 'num') {
