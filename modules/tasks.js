@@ -57,11 +57,17 @@ function call(params) {
   }
   // params.name (saved at the time of the tap) wins over the current name
   const url = L.daily_log_api + '?' + new URLSearchParams({ key: L.worker_key, name: C.S.worker || '', ...params });
-  // JSONP only: one request per update, so an update is never saved twice
-  return jsonp(url).then(d => {
-    if (!d || !d.ok) throw new Error((d && d.error) || 'Gagal');
-    return d;
-  });
+  // one normal request per update (no automatic second try, so no double saves)
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 60000);
+  return fetch(url, { credentials: 'omit', redirect: 'follow', signal: ctl.signal })
+    .catch(() => { throw new Error('Tiada sambungan'); })
+    .then(r => r.json().catch(() => { throw new Error('Jawapan tidak sah'); }))
+    .then(d => {
+      clearTimeout(timer);
+      if (!d || !d.ok) throw new Error((d && d.error) || 'Gagal');
+      return d;
+    }, e => { clearTimeout(timer); throw e; });
 }
 
 /* ---------- background outbox for this screen ---------- */
