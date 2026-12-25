@@ -5,13 +5,13 @@
    - Outbox: sent in the background on Android (Background Sync). */
 importScripts('./queue.js');
 
-const CACHE_VERSION = 'bonaqua-v29';
+const CACHE_VERSION = 'bonaqua-v30';
 const SHELL = [
   './',
   './index.html',
-  './app.css?v=2.3.8',
-  './app.js?v=2.3.8',
-  './queue.js?v=2.3.8',
+  './app.css?v=2.4.0',
+  './app.js?v=2.4.0',
+  './queue.js?v=2.4.0',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
