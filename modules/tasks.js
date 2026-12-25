@@ -4,7 +4,8 @@
    - purchase requests (leaders ask, buyer marks bought)
    Data comes from the Daily Work Log script:
    App Config links: daily_log_api (script /exec link) and worker_key */
-let C, root;
+let C, root, flushing = false, lastFail = false;
+const QKEY = 'tk_queue_v1';
 const $ = s => root.querySelector(s);
 
 const ST = { 'Not started': 'Belum mula', 'In progress': 'Sedang buat', 'Done': 'Siap', 'Waiting': 'Menunggu', 'On track': 'Ikut jadual', 'Behind': 'Lewat' };
@@ -30,13 +31,20 @@ const CSS = `
 .tk-prob{display:flex;gap:6px;margin-top:8px}
 .tk-empty{font-size:14px;opacity:.7;margin:0 0 12px}
 .tk-card .input{margin-top:6px}
+.tk-top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 0 10px;font-size:13px}
+.tk-sync{opacity:.75}
+.tk-sync.ok{color:#10B981;opacity:1}
+.tk-sync.bad{color:#EF4444;opacity:1}
+.tk-ref{padding:6px 10px;border-radius:10px;border:1px solid rgba(128,128,128,.35);background:transparent;color:inherit;font:inherit;font-size:13px}
 `;
 
 export async function render(r, ctx) {
   C = ctx; root = r;
   const sel = document.getElementById('nameSel');
   if (sel) sel.addEventListener('change', () => load());
+  if (!window.__tkOnline) { window.__tkOnline = 1; window.addEventListener('online', () => flush()); }
   await load();
+  flush();
 }
 
 /* ---------- talking to the Daily Work Log script ---------- */
@@ -47,21 +55,96 @@ function call(params) {
   if (!L.daily_log_api || !L.worker_key) {
     return Promise.reject(new Error('Link belum diset dalam App Config (daily_log_api, worker_key)'));
   }
-  const url = L.daily_log_api + '?' + new URLSearchParams({ ...params, key: L.worker_key, name: C.S.worker || '' });
-  return fetch(url, { credentials: 'omit', redirect: 'follow' })
-    .then(r => r.json())
-    .catch(() => jsonp(url))
-    .then(d => {
-      if (!d || !d.ok) throw new Error((d && d.error) || 'Gagal');
-      return d;
-    });
+  // params.name (saved at the time of the tap) wins over the current name
+  const url = L.daily_log_api + '?' + new URLSearchParams({ key: L.worker_key, name: C.S.worker || '', ...params });
+  // JSONP only: one request per update, so an update is never saved twice
+  return jsonp(url).then(d => {
+    if (!d || !d.ok) throw new Error((d && d.error) || 'Gagal');
+    return d;
+  });
+}
+
+/* ---------- background outbox for this screen ---------- */
+function qGet() { try { return JSON.parse(localStorage.getItem(QKEY) || '[]'); } catch (e) { return []; } }
+function qSet(q) { try { localStorage.setItem(QKEY, JSON.stringify(q)); } catch (e) {} }
+
+function enqueue(p) {
+  const q = qGet();
+  q.push({ cid: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), p: { ...p, name: C.S.worker || '' } });
+  qSet(q);
+  lastFail = false;
+  showSync();
+  flush();
+}
+
+async function flush() {
+  if (flushing) return;
+  flushing = true;
+  let failed = false;
+  while (true) {
+    const q = qGet();
+    if (!q.length) break;
+    const item = q[0];
+    try {
+      await call({ ...item.p, cid: item.cid });
+      qSet(qGet().filter(x => x.cid !== item.cid));
+    } catch (e) {
+      if (e.message === 'Tiada sambungan' || /App Config/.test(e.message)) { failed = true; break; }
+      // the script refused this one (e.g. row not found): drop it so the rest can go
+      qSet(qGet().filter(x => x.cid !== item.cid));
+      C.toast('Tidak disimpan: ' + e.message, 'bad');
+    }
+    showSync();
+  }
+  flushing = false;
+  lastFail = failed;
+  showSync();
+  if (failed) { setTimeout(flush, 15000); return; }
+  // all sent: refresh quietly from the Sheet, unless the user is typing on this screen
+  if (root && root.querySelector('#tkSync') && !root.contains(document.activeElement)) load(true);
+}
+
+function showSync() {
+  const el = root && root.querySelector('#tkSync');
+  if (!el) return;
+  const n = qGet().length;
+  el.textContent = n ? (lastFail ? `${n} belum dihantar · cuba semula` : `Menghantar ${n}…`) : '✓ Semua disimpan';
+  el.className = 'tk-sync' + (n ? (lastFail ? ' bad' : '') : ' ok');
+}
+
+/* show a change on screen before the Sheet has it */
+function applyLocal(d, p) {
+  if (p.action === 'done') {
+    const t = d.tasks.find(x => String(x.row) === String(p.row));
+    if (!t) return;
+    const target = Number(t.target) > 0 ? Number(t.target) : 0;
+    if (p.status === 'waiting') t.status = 'Waiting';
+    if (p.done != null) {
+      t.done = p.done;
+      if (target && Number(p.done) >= target) t.status = 'Done';
+      else if (Number(p.done) > 0) t.status = 'In progress';
+    }
+    if (p.pct != null) {
+      t.actual = Number(p.pct);
+      t.status = Number(p.pct) >= 100 ? 'Done' : Number(p.pct) > 0 ? 'In progress' : 'Not started';
+    }
+  } else if (p.action === 'routine') {
+    const r = d.routine.find(x => x.item === p.item);
+    if (r) r.log = { status: p.status, name: p.name || C.S.worker || '', note: p.note };
+  } else if (p.action === 'bought') {
+    d.requests = d.requests.filter(x => String(x.row) !== String(p.row));
+  } else if (p.action === 'temp') {
+    d.siteTemp = p.temp;
+  } else if (p.action === 'request') {
+    d.requests.push({ item: p.item, qty: p.qty, unit: p.unit, note: p.note, by: p.name || C.S.worker || '', when: 'baru', row: '' });
+  }
 }
 
 function jsonp(url) {
   return new Promise((res, rej) => {
     const cb = '__tk' + Date.now() + Math.floor(Math.random() * 1e6);
     const s = document.createElement('script');
-    const t = setTimeout(() => { done(); rej(new Error('Tiada sambungan')); }, 25000);
+    const t = setTimeout(() => { done(); rej(new Error('Tiada sambungan')); }, 60000);
     function done() { clearTimeout(t); delete window[cb]; s.remove(); }
     window[cb] = d => { done(); res(d); };
     s.onerror = () => { done(); rej(new Error('Tiada sambungan')); };
@@ -71,20 +154,22 @@ function jsonp(url) {
 }
 
 /* ---------- screen ---------- */
-async function load() {
+async function load(quiet) {
   if (!C.S.worker) {
     root.innerHTML = '<div class="banner warn">Pilih nama di atas dulu.</div>';
     return;
   }
-  root.innerHTML = '<div class="loading">Loading…</div>';
+  if (!quiet) root.innerHTML = '<div class="loading">Loading…</div>';
   try {
-    draw(await call({ action: 'today', date: C.today() }));
+    const d = await call({ action: 'today', date: C.today() });
+    qGet().forEach(x => applyLocal(d, x.p));   // keep taps that are still waiting to send
+    draw(d);
   } catch (e) {
+    if (quiet) return;
     root.innerHTML = `<div class="banner bad">${C.esc(e.message)}</div><button class="btn" id="tkRetry">Cuba lagi</button>`;
-    $('#tkRetry').onclick = load;
+    $('#tkRetry').onclick = () => load();
   }
 }
-
 function draw(d) {
   const e = C.esc;
 
@@ -165,16 +250,20 @@ function draw(d) {
 
   root.innerHTML = `<style>${CSS}</style>${tempCard}
     <div class="sec-h"><span>Tugasan hari ini · ${e(d.day)}</span><span>${doneCount}/${d.tasks.length} siap</span></div>
+    <div class="tk-top"><span id="tkSync" class="tk-sync"></span><button class="tk-ref" data-act="refresh">↻ Muat semula</button></div>
     ${tasks || '<p class="tk-empty">Tiada tugasan untuk hari ini.</p>'}
     ${d.routine.length ? `<div class="sec-h"><span>Rutin</span><span></span></div>${routine}` : ''}
     ${(d.canRequest || d.canBuy) ? `<div class="sec-h"><span>${d.canBuy ? 'Senarai belian' : 'Permintaan barang'}</span><span>${d.requests.length} belum beli</span></div>
       ${reqs || '<p class="tk-empty">Tiada permintaan.</p>'}${reqForm}` : ''}`;
+
+  showSync();
 
   root.onclick = async ev => {
     const b = ev.target.closest('button[data-act]');
     if (!b) return;
     const i = Number(b.dataset.i), act = b.dataset.act;
     if (act === 'rtp') { $('#tkP' + i).hidden = false; $('#tkPN' + i).focus(); return; }
+    if (act === 'refresh') { load(); return; }
 
     let p;
     if (act === 'num') {
@@ -206,14 +295,10 @@ function draw(d) {
       p = { action: 'request', item, qty: $('#rqQty').value, unit: $('#rqUnit').value.trim(), note: $('#rqNote').value.trim() };
     } else return;
 
-    b.disabled = true;
-    try {
-      await call(p);
-      C.toast('Disimpan', 'good');
-      load();
-    } catch (err) {
-      C.toast(err.message, 'bad');
-      b.disabled = false;
-    }
+    if (p.action === 'bought' && !p.row) { C.toast('Tunggu sekejap, permintaan masih dihantar'); return; }
+    applyLocal(d, { ...p, name: C.S.worker || '' });
+    draw(d);       // show the change straight away
+    enqueue(p);    // send to the Sheet in the background
+    C.toast('Disimpan', 'good');
   };
 }
