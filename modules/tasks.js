@@ -21,6 +21,12 @@ function defaultTab(me) {
   return t.indexOf('Land Farm') >= 0 ? 'land' : t.indexOf('Sea Farm') >= 0 ? 'sea' : 'office';
 }
 
+/* power outage helpers */
+const AREAS = [['Land Farm', 'Ladang darat'], ['Office', 'Pejabat'], ['Staff House', 'Rumah pekerja']];
+const areaName = a => (AREAS.find(x => x[0] === a) || [a, a])[1];
+function nowLocal() { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); }
+const fromInput = v => String(v || '').replace('T', ' ');
+const shortTime = s => { const m = String(s || '').match(/^\d{4}-(\d{2})-(\d{2}) (\d{2}:\d{2})/); return m ? `${m[2]}/${m[1]} ${m[3]}` : String(s || ''); };
 const CSS = `
 .tk-card{border:1px solid rgba(128,128,128,.25);border-radius:14px;padding:12px;margin:0 0 10px}
 .tk-card.done{opacity:.7}
@@ -50,6 +56,10 @@ const CSS = `
 .tk-tabs button{flex:1;padding:9px 4px;border-radius:10px;border:1px solid rgba(128,128,128,.35);background:transparent;color:inherit;font:inherit;font-size:13px}
 .tk-tabs button.on{background:var(--mc);border-color:var(--mc);color:#fff}
 .tk-view{font-size:12px;opacity:.6;margin-top:6px}
+.tk-out{border:2px solid #EF4444;background:rgba(239,68,68,.08);border-radius:14px;padding:12px;margin:0 0 10px}
+.tk-out.ok{border:1px solid #10B981;background:rgba(16,185,129,.08);padding:8px 12px}
+.tk-outbtn{width:100%;padding:11px;border-radius:12px;border:1.5px dashed rgba(239,68,68,.6);background:transparent;color:#EF4444;font:inherit;font-weight:600;margin:0 0 10px}
+.tk-lbl{display:block;font-size:12px;opacity:.7;margin-top:8px}
 `;
 
 export async function render(r, ctx) {
@@ -155,6 +165,17 @@ function applyLocal(d, p) {
     d.requests = d.requests.filter(x => String(x.row) !== String(p.row));
   } else if (p.action === 'temp') {
     d.siteTemp = p.temp;
+  } else if (p.action === 'outage_start') {
+    d.outages = d.outages || [];
+    if (!d.outages.some(o => o.id === p.oid)) {
+      d.outages.push({ id: p.oid, area: p.area, start: p.start, end: '', type: p.type, gen: p.gen, by: p.name || C.S.worker || '' });
+    }
+  } else if (p.action === 'outage_end') {
+    const o = (d.outages || []).find(x => x.id === p.oid);
+    if (o) {
+      o.end = p.end;
+      o.mins = Math.max(0, Math.round((new Date(p.end.replace(' ', 'T')) - new Date(o.start.replace(' ', 'T'))) / 60000));
+    }
   } else if (p.action === 'request') {
     d.requests.push({ item: p.item, qty: p.qty, unit: p.unit, note: p.note, by: p.name || C.S.worker || '', when: 'baru', row: '' });
   }
@@ -264,6 +285,29 @@ function draw(d) {
 
   const doneCount = inTab.filter(t => t.status === 'Done').length;
 
+  const outs = d.outages || [];
+  const outCard = outs.filter(o => !o.end).map(o => `<div class="tk-out">
+      <div class="tk-t">⚡ Elektrik putus · ${e(areaName(o.area))}</div>
+      <div class="tk-m">Sejak ${e(shortTime(o.start))} · ${o.type === 'Planned' ? 'Dirancang' : 'Tiba-tiba'} · Generator: ${o.gen === 'Yes' ? 'Ya' : 'Tidak'} · ${e(o.by)}</div>
+      <div class="tk-btns"><button class="tk-save" data-act="outEndOpen" data-id="${e(o.id)}">Elektrik pulih</button></div>
+      <div id="tkOE${e(o.id)}" hidden>
+        <span class="tk-lbl">Masa elektrik pulih</span><input class="input" type="datetime-local" id="tkOEt${e(o.id)}" value="${nowLocal()}">
+        <span class="tk-lbl">Kesan / nota (pilihan)</span><input class="input" id="tkOEn${e(o.id)}" placeholder="cth: aerasi terhenti 10 minit">
+        <div class="tk-btns"><button class="tk-save" data-act="outEnd" data-id="${e(o.id)}">Hantar</button></div>
+      </div>
+    </div>`).join('')
+    + outs.filter(o => o.end).map(o => `<div class="tk-out ok"><div class="tk-s ok">✓ Elektrik pulih ${e(shortTime(o.end))} · ${e(areaName(o.area))} · ${e(o.mins)} minit</div></div>`).join('')
+    + `<button class="tk-outbtn" data-act="outOpen">⚡ Lapor elektrik putus</button>
+    <div class="tk-card" id="tkOS" hidden>
+      <div class="tk-t">Elektrik putus</div>
+      <span class="tk-lbl">Kawasan</span><select class="input" id="tkOSa">${AREAS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>
+      <span class="tk-lbl">Masa mula</span><input class="input" type="datetime-local" id="tkOSt" value="${nowLocal()}">
+      <span class="tk-lbl">Jenis</span><select class="input" id="tkOSy"><option value="Sudden">Tiba-tiba</option><option value="Planned">Dirancang (notis SESB)</option></select>
+      <span class="tk-lbl">Generator dihidupkan?</span><select class="input" id="tkOSg"><option value="No">Tidak</option><option value="Yes">Ya</option></select>
+      <span class="tk-lbl">Masa generator hidup (jika Ya)</span><input class="input" type="time" id="tkOSgt">
+      <div class="tk-btns"><button class="tk-save" data-act="outStart">Hantar</button></div>
+    </div>`;
+
   const canTemp = d.me && (/^den/i.test(d.me.name) || d.me.role === 'Manager');
   const tempCard = canTemp ? `<div class="tk-card">
       <div class="tk-t">Suhu udara 12 tengah hari (°C)</div>
@@ -274,7 +318,7 @@ function draw(d) {
       </div>
     </div>` : '';
 
-  root.innerHTML = `<style>${CSS}</style>${tempCard}
+  root.innerHTML = `<style>${CSS}</style>${outCard}${tempCard}
     <div class="tk-tabs">${tabs.map(([k, label]) => `<button data-act="tab" data-v="${k}" class="${tab === k ? 'on' : ''}">${label} (${d.tasks.filter(t => tabOf(t.cat) === k).length})</button>`).join('')}</div>
     <div class="sec-h"><span>Tugasan hari ini · ${e(d.day)}</span><span>${doneCount}/${inTab.length} siap</span></div>
     <div class="tk-top"><span id="tkSync" class="tk-sync"></span><button class="tk-ref" data-act="refresh">↻ Muat semula</button></div>
@@ -292,6 +336,8 @@ function draw(d) {
     if (act === 'rtp') { $('#tkP' + i).hidden = false; $('#tkPN' + i).focus(); return; }
     if (act === 'refresh') { load(); return; }
     if (act === 'tab') { tab = b.dataset.v; draw(d); return; }
+    if (act === 'outOpen') { $('#tkOS').hidden = !$('#tkOS').hidden; return; }
+    if (act === 'outEndOpen') { $('#tkOE' + b.dataset.id).hidden = false; return; }
 
     let p;
     if (act === 'num') {
@@ -321,6 +367,18 @@ function draw(d) {
       const item = $('#rqItem').value.trim();
       if (!item) { C.toast('Tulis nama barang'); return; }
       p = { action: 'request', item, qty: $('#rqQty').value, unit: $('#rqUnit').value.trim(), note: $('#rqNote').value.trim() };
+    } else if (act === 'outStart') {
+      const start = fromInput($('#tkOSt').value);
+      if (!start) { C.toast('Masukkan masa mula'); return; }
+      const gen = $('#tkOSg').value;
+      p = { action: 'outage_start', oid: 'o' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+            area: $('#tkOSa').value, start, type: $('#tkOSy').value, gen, genTime: gen === 'Yes' ? $('#tkOSgt').value : '' };
+    } else if (act === 'outEnd') {
+      const id = b.dataset.id, o = (d.outages || []).find(x => x.id === id);
+      const end = fromInput($('#tkOEt' + id).value);
+      if (!end) { C.toast('Masukkan masa pulih'); return; }
+      if (o && end < o.start) { C.toast('Masa pulih mesti selepas masa mula'); return; }
+      p = { action: 'outage_end', oid: id, end, note: ($('#tkOEn' + id).value || '').trim() };
     } else return;
 
     if (p.action === 'bought' && !p.row) { C.toast('Tunggu sekejap, permintaan masih dihantar'); return; }
